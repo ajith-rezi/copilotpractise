@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign Glove Display</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; font-family: system-ui, Segoe UI, Roboto, sans-serif;
+    background: #10151c; color: #eef2f6; display: flex; flex-direction: column; align-items: center;
+  }
+  header { width: 100%; max-width: 900px; padding: 20px 24px 0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  h1 { font-size: 20px; font-weight: 500; margin: 0; color: #9fb3c8; }
+  .status { font-size: 15px; padding: 6px 12px; border-radius: 999px; background: #2a333f; color: #c9d4df; }
+  .status.on { background: #11402f; color: #7ee2b5; }
+  .controls { width: 100%; max-width: 900px; padding: 16px 24px; display: flex; gap: 10px; flex-wrap: wrap; }
+  button, select {
+    font: inherit; font-size: 16px; padding: 10px 16px; border-radius: 10px; border: 1px solid #3a4655;
+    background: #1c2530; color: #eef2f6; cursor: pointer;
+  }
+  button.primary { background: #2f6fd6; border-color: #2f6fd6; }
+  button:hover { filter: brightness(1.15); }
+  label { display: flex; align-items: center; gap: 8px; font-size: 15px; color: #9fb3c8; }
+  main { flex: 1; width: 100%; max-width: 900px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
+  #word { font-size: clamp(56px, 14vw, 160px); font-weight: 600; text-align: center; line-height: 1.1; min-height: 1.2em; }
+  #word.pop { animation: pop .35s ease-out; }
+  @keyframes pop { from { transform: scale(.85); opacity: .3; } to { transform: scale(1); opacity: 1; } }
+  #hint { color: #7d8fa3; font-size: 17px; margin-top: 16px; text-align: center; max-width: 560px; line-height: 1.5; }
+  #history { width: 100%; max-width: 900px; padding: 0 24px 24px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .chip { background: #1c2530; border: 1px solid #2f3a47; border-radius: 999px; padding: 6px 14px; font-size: 15px; color: #c9d4df; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Sign Language Glove</h1>
+  <span id="status" class="status">Not connected</span>
+</header>
+
+<div class="controls">
+  <button class="primary" id="btnBle">Connect glove (Bluetooth)</button>
+  <button id="btnSerial">Connect via USB cable</button>
+  <button id="btnTest">Test voice</button>
+  <label>Voice
+    <select id="voice"></select>
+  </label>
+</div>
+
+<main>
+  <div id="word">—</div>
+  <div id="hint">Tap "Connect glove (Bluetooth)" and choose <b>SignGlove</b>. Android: Chrome. iPhone: the Bluefy app.</div>
+</main>
+
+<div id="history"></div>
+
+<script>
+const SERVICE_UUID = '19b10000-e8f2-537e-4f6c-d104768a1214';
+const WORD_UUID    = '19b10001-e8f2-537e-4f6c-d104768a1214';
+
+const wordEl = document.getElementById('word');
+const hintEl = document.getElementById('hint');
+const statusEl = document.getElementById('status');
+const historyEl = document.getElementById('history');
+const voiceSel = document.getElementById('voice');
+
+// ---------- Speech ----------
+let voices = [];
+function loadVoices() {
+  voices = speechSynthesis.getVoices();
+  const current = voiceSel.value;
+  voiceSel.innerHTML = '';
+  voices.forEach((v, i) => {
+    const o = document.createElement('option');
+    o.value = i;
+    o.textContent = v.name + ' (' + v.lang + ')';
+    voiceSel.appendChild(o);
+  });
+  if (current !== '') {
+    voiceSel.value = current;
+  } else {
+    const pick = voices.findIndex(v => v.lang === 'en-IN');
+    const fallback = voices.findIndex(v => v.lang.startsWith('en'));
+    voiceSel.value = pick >= 0 ? pick : (fallback >= 0 ? fallback : 0);
+  }
+}
+if ('speechSynthesis' in window) {
+  loadVoices();
+  speechSynthesis.onvoiceschanged = loadVoices;
+}
+
+function speak(text) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const v = voices[voiceSel.value];
+  if (v) { u.voice = v; u.lang = v.lang; }
+  u.rate = 0.95;
+  speechSynthesis.speak(u);
+}
+
+// ---------- Showing a word ----------
+function showWord(text) {
+  text = text.trim();
+  if (!text || text === 'ready') return;
+  wordEl.textContent = text;
+  wordEl.classList.remove('pop');
+  void wordEl.offsetWidth;
+  wordEl.classList.add('pop');
+  speak(text);
+  const chip = document.createElement('span');
+  chip.className = 'chip';
+  chip.textContent = text;
+  historyEl.prepend(chip);
+  while (historyEl.children.length > 12) historyEl.lastChild.remove();
+}
+
+function setStatus(text, on) {
+  statusEl.textContent = text;
+  statusEl.classList.toggle('on', !!on);
+}
+
+// ---------- Keep the phone screen on during the demo ----------
+let wakeLock = null;
+async function keepScreenOn() {
+  try {
+    if ('wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) { /* not supported: ignore */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && statusEl.classList.contains('on')) keepScreenOn();
+});
+
+// ---------- Bluetooth ----------
+let gloveDevice = null;
+let manualDisconnect = false;
+
+async function openGlove(device) {
+  const server = await device.gatt.connect();
+  const service = await server.getPrimaryService(SERVICE_UUID);
+  const ch = await service.getCharacteristic(WORD_UUID);
+  await ch.startNotifications();
+  ch.addEventListener('characteristicvaluechanged', e => {
+    showWord(new TextDecoder().decode(e.target.value));
+  });
+  setStatus('Connected (Bluetooth)', true);
+  hintEl.textContent = 'Make a gesture.';
+  keepScreenOn();
+}
+
+// If the glove drops out (for example it was reset), try to reconnect by itself
+async function reconnect() {
+  for (let attempt = 1; attempt <= 10 && gloveDevice && !manualDisconnect; attempt++) {
+    setStatus('Reconnecting (' + attempt + ')...');
+    try {
+      await openGlove(gloveDevice);
+      return;
+    } catch (e) {
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+  setStatus('Disconnected');
+  hintEl.textContent = 'Glove disconnected. Tap Connect again.';
+}
+
+async function connectBle() {
+  if (!navigator.bluetooth) {
+    hintEl.textContent = 'This browser has no Web Bluetooth. On Android use Chrome; on iPhone use the Bluefy app.';
+    return;
+  }
+  try {
+    setStatus('Searching...');
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ name: 'SignGlove' }],
+      optionalServices: [SERVICE_UUID]
+    });
+    gloveDevice = device;
+    manualDisconnect = false;
+    device.addEventListener('gattserverdisconnected', reconnect);
+    await openGlove(device);
+  } catch (err) {
+    setStatus('Not connected');
+    hintEl.textContent = 'Bluetooth error: ' + err.message;
+  }
+}
+
+// ---------- USB serial (backup) ----------
+async function connectSerial() {
+  if (!navigator.serial) {
+    hintEl.textContent = 'This browser has no Web Serial. Use Chrome or Edge on a laptop.';
+    return;
+  }
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    setStatus('Connected (USB)', true);
+    hintEl.textContent = 'Make a gesture and hold it still for half a second.';
+    const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let idx;
+      while ((idx = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, idx).trim();
+        buffer = buffer.slice(idx + 1);
+        if (line.startsWith('SAY:')) showWord(line.slice(4));
+      }
+    }
+  } catch (err) {
+    setStatus('Not connected');
+    hintEl.textContent = 'USB error: ' + err.message + ' (close the Arduino Serial Monitor first)';
+  }
+}
+
+document.getElementById('btnBle').onclick = connectBle;
+document.getElementById('btnSerial').onclick = connectSerial;
+document.getElementById('btnTest').onclick = () => showWord('Hello');
+</script>
+</body>
+</html>
