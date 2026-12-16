@@ -20,15 +20,46 @@
     background: #1c2530; color: #eef2f6; cursor: pointer;
   }
   button.primary { background: #2f6fd6; border-color: #2f6fd6; }
-  button:hover { filter: brightness(1.15); }
+  button.on { background: #3a2f6b; border-color: #6f5bd6; }
+  button.danger { background: #6b2430; border-color: #a33a4b; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
   label { display: flex; align-items: center; gap: 8px; font-size: 15px; color: #9fb3c8; }
   main { flex: 1; width: 100%; max-width: 900px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
   #word { font-size: clamp(56px, 14vw, 160px); font-weight: 600; text-align: center; line-height: 1.1; min-height: 1.2em; }
+  body.training #word { font-size: clamp(40px, 9vw, 80px); }
+  body.training main { flex: 0; padding: 8px 24px; }
   #word.pop { animation: pop .35s ease-out; }
   @keyframes pop { from { transform: scale(.85); opacity: .3; } to { transform: scale(1); opacity: 1; } }
-  #hint { color: #7d8fa3; font-size: 17px; margin-top: 16px; text-align: center; max-width: 560px; line-height: 1.5; }
+  #hint { color: #7d8fa3; font-size: 17px; margin-top: 16px; text-align: center; max-width: 560px; line-height: 1.5; min-height: 1.5em; }
   #history { width: 100%; max-width: 900px; padding: 0 24px 24px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
   .chip { background: #1c2530; border: 1px solid #2f3a47; border-radius: 999px; padding: 6px 14px; font-size: 15px; color: #c9d4df; }
+
+  /* ---------- Train panel ---------- */
+  #train { display: none; width: 100%; max-width: 900px; padding: 0 24px 16px; }
+  body.training #train { display: block; }
+  .card { background: #161d26; border: 1px solid #2a3440; border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  #trainMsg { font-size: 22px; font-weight: 600; text-align: center; min-height: 1.4em; }
+  #trainMsg.go { color: #5fe0a0; font-size: 44px; }
+  #trainSub { color: #8fa2b6; text-align: center; font-size: 15px; margin-top: 6px; min-height: 1.3em; }
+  #dots { display: flex; justify-content: center; gap: 8px; margin-top: 12px; min-height: 14px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: #2a3440; }
+  .dot.now { background: #5fe0a0; box-shadow: 0 0 0 4px #5fe0a033; }
+  .dot.done { background: #2f6fd6; }
+  #btnStop { display: none; margin: 12px auto 0; }
+  #btnStop.show { display: block; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #222b36; }
+  .row:last-child { border-bottom: 0; }
+  .row .name { flex: 1; font-size: 17px; min-width: 0; }
+  .row .count { display: block; color: #8fa2b6; font-size: 13px; margin-top: 2px; }
+  .row .count.low { color: #e7a35a; }
+  .row button { padding: 8px 12px; font-size: 15px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .tools .grow { flex: 1; min-width: 160px; color: #8fa2b6; font-size: 14px; }
+  .limit { display: flex; align-items: center; gap: 8px; }
+  .limit b { min-width: 48px; text-align: center; font-size: 18px; }
+  .small { color: #7d8fa3; font-size: 14px; line-height: 1.5; }
+  h2 { font-size: 15px; font-weight: 600; color: #9fb3c8; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; }
 </style>
 </head>
 <body>
@@ -41,6 +72,7 @@
   <button class="primary" id="btnBle">Connect glove (Bluetooth)</button>
   <button id="btnSerial">Connect via USB cable</button>
   <button id="btnTest">Test voice</button>
+  <button id="btnTrain">Train</button>
   <label>Voice
     <select id="voice"></select>
   </label>
@@ -51,17 +83,57 @@
   <div id="hint">Tap "Connect glove (Bluetooth)" and choose <b>SignGlove</b>. Android: Chrome. iPhone: the Bluefy app.</div>
 </main>
 
+<section id="train">
+  <div class="card">
+    <div id="trainMsg">Pick a gesture to record</div>
+    <div id="trainSub">Hold still, wait for GO!, then do the movement. 8 times.</div>
+    <div id="dots"></div>
+    <button id="btnStop" class="danger">Stop recording</button>
+  </div>
+
+  <div class="card">
+    <h2>Gestures</h2>
+    <div id="gestures"></div>
+    <p class="small">Tip: record each gesture twice — once neatly, once the relaxed natural way (bigger, faster). Each gesture keeps its newest 24 examples.</p>
+  </div>
+
+  <div class="card">
+    <h2>Last movement</h2>
+    <div id="lastMove" class="small">Make a movement to see what the AI thought.</div>
+  </div>
+
+  <div class="card">
+    <h2>Settings</h2>
+    <div class="tools" style="margin-bottom:12px">
+      <span class="grow">Distance limit — bigger accepts more movements, but makes more mistakes</span>
+      <div class="limit">
+        <button id="limDown">−</button><b id="limVal">–</b><button id="limUp">+</button>
+      </div>
+    </div>
+    <div class="tools" style="margin-bottom:12px">
+      <span class="grow">Gyroscope — lay the glove flat and still first</span>
+      <button id="btnGyro">Recalibrate gyro</button>
+    </div>
+    <div class="tools">
+      <span class="grow" id="fingerInfo">Fingers: –</span>
+      <button id="btnStraight">Fingers straight</button>
+      <button id="btnFist">Make fist</button>
+    </div>
+  </div>
+</section>
+
 <div id="history"></div>
 
 <script>
 const SERVICE_UUID = '19b10000-e8f2-537e-4f6c-d104768a1214';
 const WORD_UUID    = '19b10001-e8f2-537e-4f6c-d104768a1214';
+const CMD_UUID     = '19b10002-e8f2-537e-4f6c-d104768a1214';
+const LOG_UUID     = '19b10003-e8f2-537e-4f6c-d104768a1214';
+const REPS = 8;
 
-const wordEl = document.getElementById('word');
-const hintEl = document.getElementById('hint');
-const statusEl = document.getElementById('status');
-const historyEl = document.getElementById('history');
-const voiceSel = document.getElementById('voice');
+const $ = id => document.getElementById(id);
+const wordEl = $('word'), hintEl = $('hint'), statusEl = $('status');
+const historyEl = $('history'), voiceSel = $('voice');
 
 // ---------- Speech ----------
 let voices = [];
@@ -98,6 +170,26 @@ function speak(text) {
   speechSynthesis.speak(u);
 }
 
+// Short beep for "GO!" (sound must be unlocked by a tap first)
+let audioCtx = null;
+function unlockAudio() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (e) { /* no audio: ignore */ }
+}
+function beep() {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.frequency.value = 880;
+  g.gain.setValueAtTime(0.25, audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.18);
+  o.connect(g).connect(audioCtx.destination);
+  o.start();
+  o.stop(audioCtx.currentTime + 0.2);
+  if (navigator.vibrate) navigator.vibrate(60);
+}
+
 // ---------- Showing a word ----------
 function showWord(text) {
   text = text.trim();
@@ -119,6 +211,13 @@ function setStatus(text, on) {
   statusEl.classList.toggle('on', !!on);
 }
 
+let hintTimer = null;
+function flashHint(text) {
+  hintEl.textContent = text;
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => { hintEl.textContent = 'Make a gesture.'; }, 2000);
+}
+
 // ---------- Keep the phone screen on during the demo ----------
 let wakeLock = null;
 async function keepScreenOn() {
@@ -133,9 +232,143 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && statusEl.classList.contains('on')) keepScreenOn();
 });
 
+// ---------- Train panel ----------
+let names = ['Hello', 'Yes', 'No', 'Thank you', 'Help', 'Water'];
+let counts = [null, null, null, null, null, null];
+let limit = null;
+let busy = '';          // '', 'rec', 'gyro', 'fingers'
+let recGesture = -1;
+let endNote = '';
+
+function setTrain(msg, sub, go) {
+  $('trainMsg').textContent = msg;
+  $('trainMsg').classList.toggle('go', !!go);
+  if (sub !== undefined) $('trainSub').textContent = sub;
+}
+
+function drawDots(done, now) {
+  const d = $('dots');
+  d.innerHTML = '';
+  if (busy !== 'rec') return;
+  for (let i = 1; i <= REPS; i++) {
+    const s = document.createElement('span');
+    s.className = 'dot' + (i <= done ? ' done' : (i === now ? ' now' : ''));
+    d.appendChild(s);
+  }
+}
+
+function renderGestures() {
+  const box = $('gestures');
+  box.innerHTML = '';
+  names.forEach((name, g) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const n = document.createElement('span');
+    n.className = 'name';
+    n.textContent = (g + 1) + '. ' + name;
+    const c = document.createElement('span');
+    n.appendChild(c);
+    const cnt = counts[g];
+    c.className = 'count' + (cnt !== null && cnt < 8 ? ' low' : '');
+    c.textContent = cnt === null ? '' : cnt + ' examples';
+    const rec = document.createElement('button');
+    rec.textContent = 'Record';
+    rec.className = 'primary';
+    rec.disabled = !!busy || !cmdChar;
+    rec.onclick = () => { unlockAudio(); sendCmd(String(g + 1)); };
+    const del = document.createElement('button');
+    del.textContent = 'Delete';
+    del.disabled = !!busy || !cmdChar || !cnt;
+    del.onclick = () => {               // tap twice to delete (no pop-up needed)
+      if (del.dataset.sure) { sendCmd('x' + (g + 1)); return; }
+      del.dataset.sure = '1';
+      del.textContent = 'Sure?';
+      del.classList.add('danger');
+      setTimeout(() => { delete del.dataset.sure; del.textContent = 'Delete'; del.classList.remove('danger'); }, 3000);
+    };
+    row.append(n, rec, del);
+    box.appendChild(row);
+  });
+  ['limDown', 'limUp', 'btnGyro', 'btnStraight', 'btnFist'].forEach(id => { $(id).disabled = !!busy || !cmdChar; });
+  $('btnStop').classList.toggle('show', busy === 'rec');
+  $('limVal').textContent = limit === null ? '–' : limit.toFixed(2);
+}
+
+function handleLog(text) {
+  const p = text.trim().split(' ');
+  const t = p[0];
+  if (/^N\d$/.test(t)) {                                   // N0 Hello
+    names[+t[1]] = text.trim().slice(3);
+  } else if (t === 'C') {                                  // C 8,8,0,8,0,0
+    p[1].split(',').forEach((v, i) => { counts[i] = +v; });
+  } else if (t === 'L') {                                  // L 4.00
+    limit = parseFloat(p[1]);
+  } else if (t === 'F') {                                  // F 0,35
+    const [a, b] = p[1].split(',').map(Number);
+    const f = v => v > 0 ? v + (v < 60 ? ' (weak)' : ' (good)') : 'ignored';
+    $('fingerInfo').textContent = 'Fingers: index ' + f(a) + ', middle ' + f(b);
+    if (busy === 'fingers') { busy = ''; setTrain('Fingers saved', 'Record the gestures again so they include the fingers.'); }
+  } else if (t === 'REC') {                                // REC 0
+    busy = 'rec'; recGesture = +p[1]; endNote = '';
+    setTrain('Recording ' + names[recGesture], 'Hold still…');
+    drawDots(0, 0);
+  } else if (t === 'GO') {                                 // GO 3/8
+    const n = +p[1].split('/')[0];
+    setTrain('GO!', names[recGesture] + ' — ' + n + ' of ' + REPS, true);
+    drawDots(n - 1, n);
+    beep();
+  } else if (t === 'OK') {                                 // OK 3/8
+    const n = +p[1].split('/')[0];
+    setTrain('Got it ✓', n < REPS ? 'Hold still for the next one…' : '');
+    drawDots(n, 0);
+  } else if (t === 'NOMOVE') {
+    endNote = 'No movement seen, so it stopped. ';
+  } else if (t === 'STOP') {
+    endNote = 'Stopped. ';
+  } else if (t === 'DONE') {                               // DONE 0 16
+    const g = +p[1];
+    counts[g] = +p[2];
+    busy = '';
+    setTrain('Done', endNote + names[g] + ' now has ' + p[2] + ' examples.');
+    drawDots(0, 0);
+  } else if (t === 'DEL') {                                // DEL 2
+    counts[+p[1]] = 0;
+    setTrain('Deleted', 'All examples of ' + names[+p[1]] + ' removed.');
+  } else if (t === 'GYRO') {
+    busy = 'gyro'; setTrain('Keep the glove still…', 'Calibrating the gyroscope');
+  } else if (t === 'GYROK') {
+    if (busy === 'gyro') { busy = ''; setTrain('Gyro calibrated', ''); }
+  } else if (t === 'FS') {
+    busy = 'fingers'; setTrain('Hold both fingers STRAIGHT', 'Measuring…');
+  } else if (t === 'FB') {
+    busy = 'fingers'; setTrain('Make a FIST', 'Measuring…');
+  } else if (t === 'R') {                                  // R 0 5 3.21 1
+    const g = +p[1], votes = +p[2], dist = parseFloat(p[3]), ok = p[4] === '1';
+    $('lastMove').textContent = 'Looked like ' + names[g] + ' — ' + votes + '/5 votes, distance ' +
+      dist.toFixed(2) + (ok ? ' → accepted' : ' → not sure, so nothing was said');
+    if (!ok) flashHint('Not sure — try again');
+  } else if (t === 'NODATA') {
+    flashHint('No gestures recorded yet — open Train to record.');
+  }
+  renderGestures();
+}
+
 // ---------- Bluetooth ----------
 let gloveDevice = null;
 let manualDisconnect = false;
+let cmdChar = null;
+let writeChain = Promise.resolve();
+
+function sendCmd(cmd) {
+  if (!cmdChar) {
+    setTrain('Not connected', 'Connect the glove by Bluetooth first.');
+    return;
+  }
+  const bytes = new TextEncoder().encode(cmd);
+  writeChain = writeChain
+    .then(() => cmdChar.writeValue(bytes))
+    .catch(e => setTrain('Could not send', e.message));
+}
 
 async function openGlove(device) {
   const server = await device.gatt.connect();
@@ -145,6 +378,20 @@ async function openGlove(device) {
   ch.addEventListener('characteristicvaluechanged', e => {
     showWord(new TextDecoder().decode(e.target.value));
   });
+  // Training channel (only in the newer glove code)
+  cmdChar = null;
+  try {
+    const log = await service.getCharacteristic(LOG_UUID);
+    await log.startNotifications();
+    log.addEventListener('characteristicvaluechanged', e => handleLog(new TextDecoder().decode(e.target.value)));
+    cmdChar = await service.getCharacteristic(CMD_UUID);
+    busy = '';
+    setTrain('Pick a gesture to record', 'Hold still, wait for GO!, then do the movement. 8 times.');
+    sendCmd('i');                                   // ask for names, counts and settings
+  } catch (e) {
+    setTrain('Training not available', 'Upload the newest glove code to record from the phone.');
+  }
+  renderGestures();
   setStatus('Connected (Bluetooth)', true);
   hintEl.textContent = 'Make a gesture.';
   keepScreenOn();
@@ -152,6 +399,9 @@ async function openGlove(device) {
 
 // If the glove drops out (for example it was reset), try to reconnect by itself
 async function reconnect() {
+  cmdChar = null;
+  busy = '';
+  renderGestures();
   for (let attempt = 1; attempt <= 10 && gloveDevice && !manualDisconnect; attempt++) {
     setStatus('Reconnecting (' + attempt + ')...');
     try {
@@ -166,6 +416,7 @@ async function reconnect() {
 }
 
 async function connectBle() {
+  unlockAudio();
   if (!navigator.bluetooth) {
     hintEl.textContent = 'This browser has no Web Bluetooth. On Android use Chrome; on iPhone use the Bluefy app.';
     return;
@@ -186,7 +437,7 @@ async function connectBle() {
   }
 }
 
-// ---------- USB serial (backup) ----------
+// ---------- USB serial (backup, words only) ----------
 async function connectSerial() {
   if (!navigator.serial) {
     hintEl.textContent = 'This browser has no Web Serial. Use Chrome or Edge on a laptop.';
@@ -196,7 +447,7 @@ async function connectSerial() {
     const port = await navigator.serial.requestPort();
     await port.open({ baudRate: 115200 });
     setStatus('Connected (USB)', true);
-    hintEl.textContent = 'Make a gesture and hold it still for half a second.';
+    hintEl.textContent = 'Make a gesture.';
     const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
     while (true) {
@@ -216,9 +467,23 @@ async function connectSerial() {
   }
 }
 
-document.getElementById('btnBle').onclick = connectBle;
-document.getElementById('btnSerial').onclick = connectSerial;
-document.getElementById('btnTest').onclick = () => showWord('Hello');
+// ---------- Buttons ----------
+$('btnBle').onclick = connectBle;
+$('btnSerial').onclick = connectSerial;
+$('btnTest').onclick = () => { unlockAudio(); showWord('Hello'); };
+$('btnTrain').onclick = () => {
+  const on = document.body.classList.toggle('training');
+  $('btnTrain').classList.toggle('on', on);
+  $('btnTrain').textContent = on ? 'Close training' : 'Train';
+  if (on && cmdChar) sendCmd('i');
+};
+$('btnStop').onclick = () => sendCmd('q');
+$('btnGyro').onclick = () => sendCmd('g');
+$('btnStraight').onclick = () => sendCmd('s');
+$('btnFist').onclick = () => sendCmd('b');
+$('limDown').onclick = () => { if (limit !== null) sendCmd('m' + Math.max(1, limit - 0.25).toFixed(2)); };
+$('limUp').onclick = () => { if (limit !== null) sendCmd('m' + Math.min(10, limit + 0.25).toFixed(2)); };
+renderGestures();
 </script>
 </body>
 </html>
